@@ -1,0 +1,17 @@
+protocol_version: 1
+artifact:
+  id: "SPEC_ORACLE"
+  status: "approved"
+project:
+  name: "UserManagementSystem"
+  one_liner: "A simple user management service"
+  primary_focus: "technical_task"
+requirements:
+  functional:
+    - id: "FR-1"
+      statement: "Users can register"
+data_and_interfaces:
+  entities:
+    - name: "User"
+      fields: ["id", "email"]
+open_questions: []

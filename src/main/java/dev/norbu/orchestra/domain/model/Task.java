@@ -49,6 +49,24 @@ public class Task {
     private String externalSessionId; // The OpenCode session ID
 
     @Builder.Default
+    @Column(name = "retry_count")
+    private Integer retryCount = 0;
+
+    @Builder.Default
+    @Column(name = "max_retries")
+    private Integer maxRetries = 3;
+
+    @Column(name = "last_retry_at")
+    private Instant lastRetryAt;
+
+    @Column(name = "error_details", columnDefinition = "TEXT")
+    private String errorDetails; // Store error info for debugging
+
+    @Builder.Default
+    @Column(name = "last_message_count")
+    private Integer lastMessageCount = 0;
+
+    @Builder.Default
     @OneToMany(mappedBy = "task", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Artifact> outputArtifacts = new ArrayList<>();
 

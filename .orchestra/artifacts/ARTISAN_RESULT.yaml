@@ -1,0 +1,23 @@
+protocol_version: 1
+artifact:
+  id: "RESULT_ARTISAN"
+  filename: "RESULT_ARTISAN.yaml"
+  status: "complete"
+inputs:
+  task_id: "T001"
+summary:
+  changes:
+    - "Created domain model"
+    - "Implemented repository"
+    - "Added REST endpoints"
+  acceptance_criteria_status:
+    - criterion: "User can be created"
+      status: "pass"
+      notes: "Verified via integration test"
+    - criterion: "User can be retrieved"
+      status: "pass"
+      notes: "Verified via integration test"
+  tests_run:
+    - "UserServiceTest.testCreateUser"
+    - "UserServiceTest.testGetUser"
+  tests_not_run: []

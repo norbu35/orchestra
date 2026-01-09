@@ -8,6 +8,7 @@ import dev.norbu.orchestra.domain.model.Workflow;
 import dev.norbu.orchestra.domain.repository.AgentRepository;
 import dev.norbu.orchestra.domain.repository.TaskRepository;
 import dev.norbu.orchestra.domain.repository.WorkflowRepository;
+import dev.norbu.orchestra.domain.structs.ArtisanResult;
 import dev.norbu.orchestra.domain.structs.DesignSpec;
 import dev.norbu.orchestra.domain.structs.ExecutionPlan;
 import dev.norbu.orchestra.domain.structs.ProductSpec;
@@ -47,7 +48,7 @@ public class WorkflowStateEngine {
         } else if ("strategist".equalsIgnoreCase(agentName)) {
             handleStrategistCompletion(task, event.artifactContent());
         } else if ("artisan".equalsIgnoreCase(agentName)) {
-            handleArtisanCompletion(task);
+            handleArtisanCompletion(task, event.artifactContent());
         }
     }
 
@@ -166,25 +167,6 @@ public class WorkflowStateEngine {
         }
     }
 
-import dev.norbu.orchestra.domain.structs.ArtisanResult;
-
-@Service
-@Slf4j
-@RequiredArgsConstructor
-public class WorkflowStateEngine {
-    // ... fields ...
-
-    @EventListener
-    @Transactional
-    public void onTaskCompleted(TaskCompletedEvent event) {
-        // ... (other checks) ...
-        if ("artisan".equalsIgnoreCase(agentName)) {
-            handleArtisanCompletion(task, event.artifactContent());
-        }
-    }
-
-    // ... (other handlers) ...
-
     private void handleArtisanCompletion(Task task, String yamlContent) {
         try {
             ArtisanResult result = yamlMapper.readValue(yamlContent, ArtisanResult.class);
@@ -197,12 +179,13 @@ public class WorkflowStateEngine {
             }
 
             // Optional: Check specific criteria status
-            boolean allCriteriaPassed = result.summary().acceptanceCriteriaStatus().stream()
-                    .allMatch(c -> "pass".equalsIgnoreCase(c.status()));
-            
-            if (!allCriteriaPassed) {
-                log.warn("Artisan task {} completed but some criteria failed.", task.getId());
-                // Decide policy: fail task or proceed? For now, proceed but log.
+            if (result.summary() != null && result.summary().acceptanceCriteriaStatus() != null) {
+                boolean allCriteriaPassed = result.summary().acceptanceCriteriaStatus().stream()
+                        .allMatch(c -> "pass".equalsIgnoreCase(c.status()));
+                
+                if (!allCriteriaPassed) {
+                    log.warn("Artisan task {} completed but some criteria failed.", task.getId());
+                }
             }
 
             log.info("Artisan task {} verified complete.", task.getId());
@@ -221,8 +204,6 @@ public class WorkflowStateEngine {
 
         } catch (Exception e) {
             log.error("Failed to parse Artisan artifact for task {}", task.getId(), e);
-            // Don't fail the task automatically on parse error to allow manual review, or fail it?
-            // Safer to fail it in a strict system.
             task.setStatus(Task.Status.FAILED);
             taskRepository.save(task);
         }

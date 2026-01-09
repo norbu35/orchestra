@@ -1,0 +1,17 @@
+protocol_version: 1
+artifact:
+  id: "PLAN_STRATEGIST"
+  status: "approved"
+summary:
+  total_tasks: 2
+tasks:
+  - id: "T001"
+    title: "Implement UserService"
+    description: "Create User entity and repo"
+    design_refs: ["component:UserService"]
+    acceptance_criteria: []
+  - id: "T002"
+    title: "Implement AuthService"
+    description: "Create JWT logic"
+    design_refs: ["component:AuthService"]
+    acceptance_criteria: []

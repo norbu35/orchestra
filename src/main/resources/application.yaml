@@ -17,3 +17,5 @@ spring:
 orchestra:
   opencode:
     base-url: ${OPENCODE_URL:http://localhost:3001}
+  task:
+    timeout-minutes: ${TASK_TIMEOUT_MINUTES:30}

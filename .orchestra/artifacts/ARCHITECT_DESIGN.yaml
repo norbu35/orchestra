@@ -1,0 +1,13 @@
+protocol_version: 1
+artifact:
+  id: "DESIGN_ARCHITECT"
+  status: "approved"
+architecture:
+  project_type: "Spring Boot Service"
+  components:
+    - name: "UserService"
+      responsibility: "Handles user profiles"
+      dependencies: ["Database"]
+    - name: "AuthService"
+      responsibility: "Handles JWT tokens"
+      dependencies: ["UserService"]
