@@ -35,7 +35,7 @@ erDiagram
         UUID assigned_agent_id FK
         String title
         String input_context "The prompt/instruction"
-        Enum status "PENDING, IN_PROGRESS, COMPLETED"
+        Enum status "PENDING, IN_PROGRESS, COMPLETED, FAILED"
         String external_session_id "OpenCode Session ID"
         Instant created_at
         Instant updated_at
@@ -70,7 +70,11 @@ A unit of work assigned to a specific Agent within a Workflow.
     - `PENDING`: Created by the Orchestrator/StateEngine, waiting for dispatch.
     - `IN_PROGRESS`: Successfully dispatched to OpenCode; system is polling for results.
     - `COMPLETED`: Agent has finished and produced a valid artifact.
+    - `FAILED`: System encountered an error during dispatch or execution.
 - **External Session:** Links the Spring entity to the specific chat session in the OpenCode server.
+- **Indexes:**
+    - `idx_task_status`: Optimized for high-frequency polling of `PENDING` and `IN_PROGRESS` tasks.
+    - `idx_task_workflow`: Optimized for workflow-level completion checks.
 
 ### 4. Artifact
 The tangible output of a Task.

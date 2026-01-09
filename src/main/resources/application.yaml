@@ -3,8 +3,8 @@ spring:
     name: orchestra
   datasource:
     url: jdbc:postgresql://localhost:5432/mydatabase
-    username: myuser
-    password: secret
+    username: ${DB_USERNAME:myuser}
+    password: ${DB_PASSWORD:secret}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -16,4 +16,4 @@ spring:
 
 orchestra:
   opencode:
-    base-url: http://localhost:3001 # Changed to 3001 to avoid conflict with Grafana on 3000
+    base-url: ${OPENCODE_URL:http://localhost:3001}

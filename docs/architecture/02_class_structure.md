@@ -69,11 +69,13 @@ classDiagram
 ### Service Layer
 - **OrchestrationService:** The "Manager". It is responsible for:
   - Creating the initial Workflow structure.
-  - The "ReAct Loop": Polling active tasks, dispatching pending tasks, and detecting completion.
+  - The "ReAct Loop": Polling active tasks via optimized `findByStatus` queries. It dispatches pending tasks and detects completion.
+  - **Transaction Management:** Uses granular transactions per task to avoid blocking database connections during network calls.
   - Interacting with the `OpenCodeClient` to drive the external agents.
 - **WorkflowStateEngine:** The "Brain". It contains the business logic for state transitions.
   - It listens for `TaskCompletedEvent`.
-  - It understands the *content* of artifacts (e.g., parsing the Architect's YAML) to decide *what to do next* (e.g., spawning new Artisan tasks).
+  - It parses artifacts (e.g., `DESIGN_ARCHITECT.yaml`) to spawn next-step tasks.
+  - It checks for **Workflow Completion** by verifying if all tasks in a workflow are finished.
 
 ### Infrastructure Layer
 - **OpenCodeClient:** A `RestClient` wrapper that talks to the OpenCode HTTP API. It handles retry logic (`@Retryable`) for network resilience.

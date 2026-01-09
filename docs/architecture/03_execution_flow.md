@@ -1,6 +1,6 @@
 # Execution Flow (Sequence Diagram)
 
-This document visualizes the dynamic behavior of the system during a standard workflow lifecycle: **"Idea -> Design -> Implementation"**.
+This document visualizes the dynamic behavior of the system during the full multi-agent workflow lifecycle: **"Requirements -> Design -> Plan -> Implementation"**.
 
 ## Sequence Diagram
 
@@ -13,86 +13,108 @@ sequenceDiagram
     participant OC as OpenCodeClient (Ext)
     participant Engine as WorkflowStateEngine
 
-    %% Phase 1: Initiation
+    %% Phase 1: Initiation (Oracle)
     User->>API: POST /api/workflows ("Build X")
     API->>Orch: startWorkflow("Build X")
-    Orch->>DB: Save Workflow + Task(Architect, PENDING)
+    Orch->>DB: Save Workflow + Task(Oracle, PENDING)
     Orch-->>API: Return workflowId
     API-->>User: 200 OK (STARTED)
 
-    %% Phase 2: The Loop (Poll 1)
+    %% Generic Polling Loop (Applies to all phases)
     loop Every 5s (Scheduled)
-        Orch->>DB: Find PENDING Tasks
+        Orch->>DB: findByStatus(PENDING)
         activate Orch
-        DB-->>Orch: [Task(Architect)]
-        
-        Orch->>OC: createSession(agent="architect")
-        OC-->>Orch: sessionId
-        Orch->>OC: sendMessage("Build X")
-        Orch->>DB: Update Task(IN_PROGRESS, sessionId)
+        DB-->>Orch: [Pending Tasks]
+        Orch->>OC: createSession(agentId)
+        Orch->>OC: sendMessage(context)
+        Orch->>DB: Update Task(IN_PROGRESS)
         deactivate Orch
-    end
 
-    %% Phase 3: Completion & Handoff (Poll 2)
-    loop Every 5s (Scheduled)
-        Orch->>DB: Find IN_PROGRESS Tasks
+        Orch->>DB: findByStatus(IN_PROGRESS)
         activate Orch
-        DB-->>Orch: [Task(Architect)]
-        
+        DB-->>Orch: [Active Tasks]
         Orch->>OC: getMessages(sessionId)
         OC-->>Orch: [Msg(Assistant, "```yaml...```")]
         
-        Note over Orch: Regex detects YAML block
-        
-        Orch->>DB: Save Artifact(DESIGN_ARCHITECT.yaml)
-        Orch->>DB: Update Task(COMPLETED)
-        Orch->>Engine: publish(TaskCompletedEvent)
-        deactivate Orch
-        
-        activate Engine
-        Engine->>Engine: Parse YAML to DesignSpec
-        loop For each Component in Design
-            Engine->>DB: Create Task(Artisan, PENDING)
+        opt If YAML Artifact Found
+            Orch->>DB: Save Artifact(YAML)
+            Orch->>DB: Update Task(COMPLETED)
+            Orch->>Engine: publish(TaskCompletedEvent)
         end
-        deactivate Engine
+        deactivate Orch
     end
 
-    %% Phase 4: Implementation (Poll 3)
-    loop Every 5s (Scheduled)
-        Orch->>DB: Find PENDING Tasks
-        activate Orch
-        DB-->>Orch: [Task(Artisan: UserService), Task(Artisan: AuthService)]
-        
-        Note over Orch: Dispatch loop repeats for new tasks...
-        Orch->>OC: createSession(agent="artisan", context=DesignSpec)
-        Orch->>DB: Update Task(IN_PROGRESS)
-        deactivate Orch
+    %% Phase 2: Architecture (Triggered by Oracle Completion)
+    rect rgb(240, 248, 255)
+        Note over Engine: Event: Oracle Completed
+        Engine->>Engine: Parse SPEC_ORACLE.yaml
+        Engine->>DB: Create Task(Architect, PENDING)
+        Note right of Engine: Context: Product Spec
+    end
+
+    %% Phase 3: Planning (Triggered by Architect Completion)
+    rect rgb(255, 240, 245)
+        Note over Engine: Event: Architect Completed
+        Engine->>Engine: Parse DESIGN_ARCHITECT.yaml
+        Engine->>DB: Create Task(Strategist, PENDING)
+        Note right of Engine: Context: System Design
+    end
+
+    %% Phase 4: Implementation (Triggered by Strategist Completion)
+    rect rgb(240, 255, 240)
+        Note over Engine: Event: Strategist Completed
+        Engine->>Engine: Parse PLAN_STRATEGIST.yaml
+        loop For each Task in Plan
+            Engine->>DB: Create Task(Artisan, PENDING)
+            Note right of Engine: Context: Specific Task + Criteria
+        end
+    end
+
+    %% Phase 5: Workflow Completion
+    rect rgb(255, 250, 240)
+        Note over Engine: Event: Artisan Completed
+        Engine->>DB: findByWorkflowId(workflowId)
+        Engine->>Engine: Check if ALL tasks COMPLETED
+        alt All Done
+            Engine->>DB: Update Workflow(COMPLETED)
+        end
     end
 ```
 
 ## Detailed Flow Steps
 
-1.  **Initiation:**
-    - The user provides a high-level goal.
-    - The system persists the initial state. Crucially, it creates the first task for the **Architect** agent but leaves it in `PENDING` state.
+### 1. Initiation (Requirements Phase)
+- **Goal:** Transform vague user intent into concrete functional requirements.
+- **Agent:** `Oracle`
+- **Input:** User prompt (e.g., "Build a CLI to resize images").
+- **Output:** `SPEC_ORACLE.yaml` containing scope, boundaries, and functional requirements.
+- **Mechanism:** The system initializes the workflow with a single `PENDING` task for the Oracle agent.
 
-2.  **Dispatch (The Manager):**
-    - The `OrchestrationService` runs a scheduled job.
-    - It picks up the `PENDING` Architect task.
-    - It initiates a session with the OpenCode server using the `architect` profile ID.
-    - It sends the user's goal as the prompt.
-    - The task moves to `IN_PROGRESS`.
+### 2. Architecture Phase
+- **Goal:** Design the technical system based on requirements.
+- **Trigger:** Completion of the Oracle task.
+- **Agent:** `Architect`
+- **Input:** `SPEC_ORACLE.yaml`.
+- **Output:** `DESIGN_ARCHITECT.yaml` containing components, data models, and API definitions.
+- **Mechanism:** `WorkflowStateEngine` parses the Product Spec and creates a new task for the Architect.
 
-3.  **Polling & Detection:**
-    - The scheduler polls for updates on `IN_PROGRESS` tasks.
-    - It retrieves message history from OpenCode.
-    - It applies a heuristic (YAML block detection) to determine if the agent has finished its work.
+### 3. Planning Phase
+- **Goal:** Break down the architecture into atomic, implementable steps.
+- **Trigger:** Completion of the Architect task.
+- **Agent:** `Strategist`
+- **Input:** `DESIGN_ARCHITECT.yaml`.
+- **Output:** `PLAN_STRATEGIST.yaml` containing a dependency-aware list of tasks (e.g., "T001: Setup Repo", "T002: Create User Entity").
+- **Mechanism:** `WorkflowStateEngine` parses the Design Spec and creates a new task for the Strategist.
 
-4.  **State Transition (The Brain):**
-    - Once the Architect is done, the `OrchestrationService` captures the output as an **Artifact**.
-    - It publishes an event, decoupling the "Manager" from the "Logic".
-    - The `WorkflowStateEngine` receives the event. It parses the YAML artifact into a Java object (`DesignSpec`).
-    - Based on the components defined in the design (e.g., "UserService", "AuthService"), the Engine creates new `PENDING` tasks for the **Artisan** agent.
+### 4. Implementation Phase (The Swarm)
+- **Goal:** Write code to satisfy the plan.
+- **Trigger:** Completion of the Strategist task.
+- **Agent:** `Artisan` (Multiple Instances)
+- **Input:** Specific task details from the Plan, plus references to the Design.
+- **Output:** Code artifacts (and verification logs).
+- **Mechanism:** `WorkflowStateEngine` parses the Execution Plan and spawns **N** parallel `PENDING` tasks for the Artisan agent. The `OrchestrationService` picks these up and dispatches them to OpenCode sessions independently.
 
-5.  **Recursion:**
-    - The `OrchestrationService`'s next poll cycle sees these new `PENDING` Artisan tasks and repeats the dispatch process (Phase 2), effectively driving the workflow forward autonomously.
+### 5. Completion
+- **Goal:** Finalize the workflow.
+- **Trigger:** Completion of *any* Artisan task.
+- **Mechanism:** The system checks if all tasks associated with the current workflow are in the `COMPLETED` state. If so, the root `Workflow` entity is updated to `COMPLETED`.

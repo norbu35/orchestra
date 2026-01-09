@@ -37,6 +37,8 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import dev.norbu.orchestra.service.storage.ArtifactStorageService;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -48,6 +50,7 @@ public class OrchestrationService {
     private final ArtifactRepository artifactRepository;
     private final OpenCodeClient openCodeClient;
     private final ApplicationEventPublisher eventPublisher;
+    private final ArtifactStorageService artifactStorageService;
 
     private static final Pattern YAML_BLOCK_PATTERN = Pattern.compile("```yaml\\s*([\\s\\S]*?)\\s*```");
 
@@ -64,20 +67,21 @@ public class OrchestrationService {
                 .build();
         workflowRepository.save(workflow);
 
-        Agent architect = agentRepository.findByName("architect")
+        // Bootstrap Oracle (Requirements Engineer)
+        Agent oracle = agentRepository.findByName("oracle")
                 .orElseGet(() -> agentRepository.save(Agent.builder()
-                        .name("architect")
-                        .description("System Architect")
-                        .opencodeId("architect")
+                        .name("oracle")
+                        .description("Requirements Oracle")
+                        .opencodeId("oracle")
                         .createdAt(Instant.now())
                         .build()));
 
         Task task = Task.builder()
                 .workflow(workflow)
-                .assignedAgent(architect)
-                .title("Architecture Design")
+                .assignedAgent(oracle)
+                .title("Requirements Gathering")
                 .inputContext(goal)
-                .status(Task.Status.PENDING) // Set to PENDING, pollTasks will dispatch it
+                .status(Task.Status.PENDING)
                 .createdAt(Instant.now())
                 .updatedAt(Instant.now())
                 .build();
@@ -89,28 +93,35 @@ public class OrchestrationService {
     }
 
     @Scheduled(fixedDelay = 5000)
-    @Transactional
     public void pollTasks() {
         // 1. Dispatch PENDING tasks
-        List<Task> pendingTasks = taskRepository.findAll().stream()
-                .filter(t -> t.getStatus() == Task.Status.PENDING)
-                .toList();
+        List<Task> pendingTasks = taskRepository.findByStatus(Task.Status.PENDING);
         for (Task task : pendingTasks) {
-            dispatchToOpenCode(task);
+            try {
+                dispatchToOpenCode(task);
+            } catch (Exception e) {
+                log.error("Critical error dispatching task {}", task.getId(), e);
+            }
         }
 
         // 2. Check IN_PROGRESS tasks
-        List<Task> activeTasks = taskRepository.findAll().stream()
-                .filter(t -> t.getStatus() == Task.Status.IN_PROGRESS)
-                .toList();
+        List<Task> activeTasks = taskRepository.findByStatus(Task.Status.IN_PROGRESS);
         for (Task task : activeTasks) {
-            checkProgress(task);
+            try {
+                checkProgress(task);
+            } catch (Exception e) {
+                log.error("Critical error checking task {}", task.getId(), e);
+            }
         }
     }
 
+    // No @Transactional here to avoid holding DB connection during API call
+    // But we need to be careful. The save() at the end is transactional.
     private void dispatchToOpenCode(Task task) {
         try {
             OpenCodeSessionResponse session = openCodeClient.createSession(".", task.getAssignedAgent().getOpencodeId());
+            
+            // Update state in DB
             task.setExternalSessionId(session.getSessionId());
             task.setStatus(Task.Status.IN_PROGRESS);
             taskRepository.save(task);
@@ -129,7 +140,7 @@ public class OrchestrationService {
             List<OpenCodeMessageResponse> messages = openCodeClient.getMessages(task.getExternalSessionId());
             if (messages.isEmpty()) return;
 
-            OpenCodeMessageResponse lastMessage = messages.getLast();
+            OpenCodeMessageResponse lastMessage = messages.get(messages.size() - 1);
 
             if ("assistant".equalsIgnoreCase(lastMessage.getRole())) {
                 Matcher matcher = YAML_BLOCK_PATTERN.matcher(lastMessage.getContent());
@@ -140,20 +151,23 @@ public class OrchestrationService {
             }
         } catch (Exception e) {
             log.error("Error polling task {}", task.getId(), e);
+            // Optionally count retries here before failing
         }
     }
 
-    private void completeTask(Task task, String yamlContent) {
+    @Transactional
+    protected void completeTask(Task task, String yamlContent) {
         log.info("Task {} completed. Capturing artifact.", task.getId());
         
         Artifact artifact = Artifact.builder()
                 .task(task)
-                .name(task.getAssignedAgent().getName().toUpperCase() + "_SPEC.yaml")
+                .name(task.getAssignedAgent().getName().toUpperCase() + "_" + getArtifactSuffix(task.getAssignedAgent().getName()))
                 .type("application/yaml")
                 .content(yamlContent)
                 .createdAt(Instant.now())
                 .build();
         artifactRepository.save(artifact);
+        artifactStorageService.saveArtifact(artifact);
 
         task.setStatus(Task.Status.COMPLETED);
         task.setUpdatedAt(Instant.now());
@@ -161,5 +175,12 @@ public class OrchestrationService {
 
         // Notify the state engine
         eventPublisher.publishEvent(new TaskCompletedEvent(task.getId(), yamlContent));
+    }
+
+    private String getArtifactSuffix(String agentName) {
+        if ("oracle".equalsIgnoreCase(agentName)) return "SPEC.yaml";
+        if ("architect".equalsIgnoreCase(agentName)) return "DESIGN.yaml";
+        if ("strategist".equalsIgnoreCase(agentName)) return "PLAN.yaml";
+        return "RESULT.yaml";
     }
 }

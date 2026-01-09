@@ -53,9 +53,33 @@ public class MockOpenCodeClient extends OpenCodeClient {
         String agentId = sessionAgents.get(sessionId);
         String responseContent = "I am processing your request...";
 
-        if ("architect".equalsIgnoreCase(agentId)) {
+        if ("oracle".equalsIgnoreCase(agentId)) {
             responseContent = """
-                Based on your requirements, here is the system design:
+                Here is the product specification:
+                
+                ```yaml
+                protocol_version: 1
+                artifact:
+                  id: "SPEC_ORACLE"
+                  status: "approved"
+                project:
+                  name: "UserManagementSystem"
+                  one_liner: "A simple user management service"
+                  primary_focus: "technical_task"
+                requirements:
+                  functional:
+                    - id: "FR-1"
+                      statement: "Users can register"
+                data_and_interfaces:
+                  entities:
+                    - name: "User"
+                      fields: ["id", "email"]
+                open_questions: []
+                ```
+                """;
+        } else if ("architect".equalsIgnoreCase(agentId)) {
+            responseContent = """
+                Based on the SPEC_ORACLE, here is the system design:
                 
                 ```yaml
                 protocol_version: 1
@@ -71,6 +95,30 @@ public class MockOpenCodeClient extends OpenCodeClient {
                     - name: "AuthService"
                       responsibility: "Handles JWT tokens"
                       dependencies: ["UserService"]
+                ```
+                """;
+        } else if ("strategist".equalsIgnoreCase(agentId)) {
+            responseContent = """
+                Here is the execution plan:
+                
+                ```yaml
+                protocol_version: 1
+                artifact:
+                  id: "PLAN_STRATEGIST"
+                  status: "approved"
+                summary:
+                  total_tasks: 2
+                tasks:
+                  - id: "T001"
+                    title: "Implement UserService"
+                    description: "Create User entity and repo"
+                    design_refs: ["component:UserService"]
+                    acceptance_criteria: []
+                  - id: "T002"
+                    title: "Implement AuthService"
+                    description: "Create JWT logic"
+                    design_refs: ["component:AuthService"]
+                    acceptance_criteria: []
                 ```
                 """;
         } else {
