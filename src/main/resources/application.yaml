@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: orchestra
+  datasource:
+    url: jdbc:postgresql://localhost:5432/mydatabase
+    username: myuser
+    password: secret
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+        format_sql: true
+
+orchestra:
+  opencode:
+    base-url: http://localhost:3001 # Changed to 3001 to avoid conflict with Grafana on 3000
