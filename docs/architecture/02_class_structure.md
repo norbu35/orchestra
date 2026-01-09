@@ -23,8 +23,14 @@ classDiagram
 
     class WorkflowStateEngine {
         +onTaskCompleted(TaskCompletedEvent)
+        -handleOracleCompletion(Task, String)
         -handleArchitectCompletion(Task, String)
-        -handleArtisanCompletion(Task)
+        -handleStrategistCompletion(Task, String)
+        -handleArtisanCompletion(Task, String)
+    }
+
+    class ArtifactStorageService {
+        +saveArtifact(Artifact)
     }
 
     %% Events
@@ -45,41 +51,68 @@ classDiagram
         +sendMessage(sessionId, msg)
     }
 
-    %% Domain Layer
+    %% Domain Layer (Structured Outputs)
+    class ProductSpec {
+        <<Record>>
+        +ProjectMeta project
+        +RequirementsMeta requirements
+    }
+
     class DesignSpec {
         <<Record>>
         +Architecture architecture
         +List~Component~ components
     }
 
+    class ExecutionPlan {
+        <<Record>>
+        +List~PlanTask~ tasks
+        +List~Milestone~ milestones
+    }
+
+    class ArtisanResult {
+        <<Record>>
+        +String status
+        +ResultSummary summary
+    }
+
     %% Relationships
     WorkflowController --> OrchestrationService : uses
     OrchestrationService --> OpenCodeClient : delegates execution
+    OrchestrationService --> ArtifactStorageService : syncs to disk
     OrchestrationService ..> TaskCompletedEvent : publishes
     WorkflowStateEngine ..> TaskCompletedEvent : listens
-    WorkflowStateEngine ..> DesignSpec : parses YAML into
+    WorkflowStateEngine ..> ProductSpec : parses
+    WorkflowStateEngine ..> DesignSpec : parses
+    WorkflowStateEngine ..> ExecutionPlan : parses
+    WorkflowStateEngine ..> ArtisanResult : parses
     OpenCodeClient <|-- MockOpenCodeClient : extends
 ```
 
 ## Component Overview
 
 ### API Layer
-- **WorkflowController:** The entry point for external users. It accepts HTTP requests to start workflows and query their status. It delegates all business logic to the `OrchestrationService`.
+- **WorkflowController:** The entry point for external users. Accepts HTTP requests to start workflows and query status. Delegates logic to `OrchestrationService`.
 
 ### Service Layer
-- **OrchestrationService:** The "Manager". It is responsible for:
-  - Creating the initial Workflow structure.
-  - The "ReAct Loop": Polling active tasks via optimized `findByStatus` queries. It dispatches pending tasks and detects completion.
-  - **Transaction Management:** Uses granular transactions per task to avoid blocking database connections during network calls.
-  - Interacting with the `OpenCodeClient` to drive the external agents.
-- **WorkflowStateEngine:** The "Brain". It contains the business logic for state transitions.
-  - It listens for `TaskCompletedEvent`.
-  - It parses artifacts (e.g., `DESIGN_ARCHITECT.yaml`) to spawn next-step tasks.
-  - It checks for **Workflow Completion** by verifying if all tasks in a workflow are finished.
+- **OrchestrationService:** The "Manager". Responsible for:
+  - **Lifecycle:** Creating the initial Workflow and Oracle task.
+  - **ReAct Loop:** Polling active tasks via optimized `findByStatus` queries.
+  - **Dispatch:** Sending tasks to OpenCode via `OpenCodeClient`.
+  - **Persistence:** Saving artifacts to DB and Filesystem via `ArtifactStorageService`.
+- **WorkflowStateEngine:** The "Brain". Responsible for business logic transitions:
+  - Listens for `TaskCompletedEvent`.
+  - **Parses Artifacts:** Converts YAML strings into strong types (`ProductSpec`, `DesignSpec`, `ExecutionPlan`).
+  - **Next Best Action:** Decides which agent to spawn next (e.g., Architect after Oracle, Strategist after Architect).
+  - **Completion Check:** Verifies if all tasks in a workflow are finished.
+- **ArtifactStorageService:** Syncs database artifacts to the local filesystem (`.orchestra/artifacts/`), ensuring that agents running in the OpenCode environment can access the context created by previous agents.
 
 ### Infrastructure Layer
-- **OpenCodeClient:** A `RestClient` wrapper that talks to the OpenCode HTTP API. It handles retry logic (`@Retryable`) for network resilience.
-- **MockOpenCodeClient:** A specialized implementation active only in the `dev` profile. It simulates the behavior of the AI agents, allowing for rapid integration testing without a running LLM server.
+- **OpenCodeClient:** A `RestClient` wrapper for the OpenCode HTTP API. Handles retry logic (`@Retryable`) for network resilience.
+- **MockOpenCodeClient:** Simulates the full multi-agent conversation flow (Oracle -> Architect -> Strategist -> Artisan) for integration testing without a running LLM.
 
-### Domain Structures
-- **DesignSpec:** A set of Java Records that strongly type the output from the Architect agent. This allows the Java backend to programmatically understand the software design produced by the LLM.
+### Domain Structures (Records)
+- **ProductSpec:** Matches `SPEC_ORACLE.yaml`. Captures functional requirements and scope.
+- **DesignSpec:** Matches `DESIGN_ARCHITECT.yaml`. Captures system architecture and components.
+- **ExecutionPlan:** Matches `PLAN_STRATEGIST.yaml`. Captures the dependency-aware list of tasks.
+- **ArtisanResult:** Matches `RESULT_ARTISAN.yaml`. Captures the success/failure status of implementation tasks.
